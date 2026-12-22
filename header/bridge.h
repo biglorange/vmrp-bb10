@@ -41,6 +41,12 @@ extern int32_t editCreate(const char *title, const char *text, int32_t type, int
 extern int32 editRelease(int32 edit);
 extern char *editGetText(int32 edit);
 
+typedef void (*BridgeExitCallback)(void);
+
+/* Optional host hook for MRP's exit().  When set, br_exit() notifies the
+ * host instead of terminating the process. */
+void bridge_set_exit_callback(BridgeExitCallback cb);
+
 int bridge_init(ArmRuntime *runtime);
 int bridge_ext_init(ArmRuntime *runtime);
 bool bridge_dispatch(ArmRuntime *runtime, uint32_t address);
@@ -51,6 +57,7 @@ int32_t bridge_dsm_mr_pauseApp(ArmRuntime *runtime);
 int32_t bridge_dsm_mr_resumeApp(ArmRuntime *runtime);
 int32_t bridge_dsm_mr_timer(ArmRuntime *runtime);
 int32_t bridge_dsm_mr_event(ArmRuntime *runtime, int32_t code, int32_t p0, int32_t p1);
+int32_t bridge_dsm_poll(ArmRuntime *runtime);
 int32_t bridge_dsm_network_cb(ArmRuntime *runtime, uint32_t addr, int32_t p0, uint32_t p1);
 
 #endif

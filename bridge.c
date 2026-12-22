@@ -7,9 +7,12 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifndef VMRP_LIBRETRO
 #include <SDL2/SDL_mixer.h>
+#endif
 
 #include "./mythroad/include/dsm.h"
+#include "./header/audio.h"
 #include "./header/fileLib.h"
 #include "./header/memory.h"
 #include "./header/vmrp.h"
@@ -55,6 +58,10 @@ static const char SPIN_LOCK_FAIL[] = "spin lock fail";
 static const char SPIN_UNLOCK_FAIL[] = "spin unlock fail";
 static pthread_spinlock_t spinlock;
 static ArmRuntime *bridgeRuntime;
+
+/* SMS is deliberately not sent by the emulator.  Queue a successful result
+ * so applications that wait for MR_SMS_RESULT can continue normally. */
+static int32_t pending_sms_result = -1;
 
 static void runCode(ArmRuntime *runtime, uint32_t startAddr, uint32_t stopAddr, bool isThumb);
 
@@ -415,11 +422,28 @@ static void br_test(BridgeMap *o, uc_engine *uc) {
     LOG("ext call %s()\n", o->name);
 }
 
+static BridgeExitCallback exit_callback;
+
+void bridge_set_exit_callback(BridgeExitCallback cb) {
+    exit_callback = cb;
+}
+
 static void br_exit(BridgeMap *o, uc_engine *uc) {
     // void (*exit)(void);
     LOG("ext call %s()\n", o->name);
     puts("mythroad exit.\n");
+    if (exit_callback) {
+        exit_callback();
+        return;
+    }
     exit(0);
+}
+
+/* Mythroad's mr_exit() is an int32 API; the guest may keep executing after the
+ * bridge returns, so provide the usual MR_SUCCESS value as well. */
+static void br_mr_exit(BridgeMap *o, uc_engine *uc) {
+    br_exit(o, uc);
+    SET_RET_V(MR_SUCCESS);
 }
 
 static void br_srand(BridgeMap *o, uc_engine *uc) {
@@ -639,6 +663,7 @@ enum {
     MR_SOUND_PCM  // 8K 16bit PCM
 } MR_SOUND_TYPE;
 
+#ifndef VMRP_LIBRETRO
 // 为原始PCM数据构造最小WAV头，使SDL_mixer可直接加载
 static uint8_t *makePCMWav(const uint8_t *pcmData, uint32_t dataLen, uint32_t *outLen) {
     *outLen = dataLen + 44;  // 44字节WAV头
@@ -675,6 +700,7 @@ static uint8_t *makePCMWav(const uint8_t *pcmData, uint32_t dataLen, uint32_t *o
 
     return wav;
 }
+#endif /* !VMRP_LIBRETRO */
 
 #ifdef __EMSCRIPTEN__
 EM_JS(int32, js_mr_playSound, (int type, const void *data, uint32 dataLen, int32 loop), {
@@ -685,8 +711,10 @@ EM_JS(int32, js_mr_stopSound, (int type), {
 });
 #endif
 
+#ifndef VMRP_LIBRETRO
 static Mix_Chunk* currentChunk = NULL;
 static Mix_Music* currentMusic = NULL;
+#endif
 static void br_mr_playSound(BridgeMap *o, uc_engine *uc) {
     int32_t type, data, dataLen, loop;
     uc_reg_read(uc, UC_ARM_REG_R0, &type);
@@ -696,6 +724,9 @@ static void br_mr_playSound(BridgeMap *o, uc_engine *uc) {
 
 #ifdef __EMSCRIPTEN__
     SET_RET_V(js_mr_playSound(type, getMrpMemPtr(data), dataLen, loop));
+    return;
+#elif defined(VMRP_LIBRETRO)
+    SET_RET_V(vmrp_audio_play(type, getMrpMemPtr(data), (uint32_t)dataLen, loop));
     return;
 #else
     const uint8_t *soundData = (const uint8_t *)getMrpMemPtr(data);
@@ -781,6 +812,9 @@ static void br_mr_stopSound(BridgeMap *o, uc_engine *uc) {
 
 #ifdef __EMSCRIPTEN__
     SET_RET_V(js_mr_stopSound(type));
+    return;
+#elif defined(VMRP_LIBRETRO)
+    SET_RET_V(vmrp_audio_stop(type));
     return;
 #else
     switch (type) {
@@ -1089,6 +1123,38 @@ static void br_mr_editGetText(BridgeMap *o, uc_engine *uc) {
 #endif
 }
 
+/* mr_sendSms(number, content, flags)
+ *
+ * Never touch the device SMS stack.  Return success immediately; if the
+ * caller requested a result notification, deliver MR_SMS_RESULT on the next
+ * frontend poll. */
+static void br_mr_sendSms(BridgeMap *o, ArmRuntime *uc) {
+    int32_t number, content, flags;
+    (void)o;
+    uc_reg_read(uc, UC_ARM_REG_R0, &number);
+    uc_reg_read(uc, UC_ARM_REG_R1, &content);
+    uc_reg_read(uc, UC_ARM_REG_R2, &flags);
+
+    const char *num = number ? (const char *)getMrpMemPtr((uint32_t)number) : NULL;
+    const char *text = content ? (const char *)getMrpMemPtr((uint32_t)content) : NULL;
+    printf("mr_sendSms(number=%.64s, content=%.160s, flags=0x%X): blocked, success\n",
+           num ? num : "(null)", text ? text : "(null)", (unsigned)flags);
+
+    if (flags & 0x10)  /* MR_SMS_RESULT_FLAG */
+        pending_sms_result = MR_SUCCESS;
+
+    SET_RET_V(MR_SUCCESS);
+}
+
+int32_t bridge_dsm_poll(ArmRuntime *runtime) {
+    if (pending_sms_result < 0 || runtime == NULL)
+        return MR_SUCCESS;
+
+    int32_t result = pending_sms_result;
+    pending_sms_result = -1;
+    return bridge_dsm_mr_event(runtime, MR_SMS_RESULT, result, 0);
+}
+
 // 偏移量由./mrc/[x]_offsets.c直接从mrp中导出
 static BridgeMap mr_table_funcMap[] = {
     BRIDGE_FUNC_MAP(0x0, MAP_FUNC, mr_malloc, NULL, br_mr_malloc, 0),
@@ -1145,12 +1211,12 @@ static BridgeMap mr_table_funcMap[] = {
     BRIDGE_FUNC_MAP(0xCC, MAP_FUNC, mr_findStart, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xD0, MAP_FUNC, mr_findGetNext, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xD4, MAP_FUNC, mr_findStop, NULL, NULL, 0),
-    BRIDGE_FUNC_MAP(0xD8, MAP_FUNC, mr_exit, NULL, NULL, 0),
+    BRIDGE_FUNC_MAP(0xD8, MAP_FUNC, mr_exit, NULL, br_mr_exit, 0),
     BRIDGE_FUNC_MAP(0xDC, MAP_FUNC, mr_startShake, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xE0, MAP_FUNC, mr_stopShake, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xE4, MAP_FUNC, mr_playSound, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xE8, MAP_FUNC, mr_stopSound, NULL, NULL, 0),
-    BRIDGE_FUNC_MAP(0xEC, MAP_FUNC, mr_sendSms, NULL, NULL, 0),
+    BRIDGE_FUNC_MAP(0xEC, MAP_FUNC, mr_sendSms, NULL, br_mr_sendSms, 0),
     BRIDGE_FUNC_MAP(0xF0, MAP_FUNC, mr_call, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xF4, MAP_FUNC, mr_getNetworkID, NULL, NULL, 0),
     BRIDGE_FUNC_MAP(0xF8, MAP_FUNC, mr_connectWAP, NULL, NULL, 0),
@@ -1371,9 +1437,12 @@ static bool hook_code(ArmRuntime *runtime, GuestAddr address, uint32_t size, voi
 static void *hooks_init(ArmRuntime *runtime, BridgeMap *map, uint32_t mapCount, uint32_t size) {
     BridgeMap *obj;
     uint32_t addr;
+    fprintf(stderr, "hooks_init: malloc start size=%u count=%u\n", size, mapCount);
     void *ptr = my_mallocExt(size);
+    fprintf(stderr, "hooks_init: malloc done ptr=%p\n", ptr);
     uint32_t startAddress = toMrpMemAddr(ptr);
 
+    fprintf(stderr, "hooks_init: add_code_hook start 0x%X-0x%X\n", startAddress, startAddress + size);
     if (!arm_runtime_add_code_hook(runtime, startAddress, startAddress + size, hook_code, NULL)) {
         fprintf(stderr, "Failed to add bridge code hook at 0x%X-0x%X\n",
                 startAddress, startAddress + size);
@@ -1381,6 +1450,7 @@ static void *hooks_init(ArmRuntime *runtime, BridgeMap *map, uint32_t mapCount, 
     }
 
     for (int i = 0; i < mapCount; i++) {
+        if ((i & 15) == 0) fprintf(stderr, "hooks_init: item %d/%u\n", i, mapCount);
         obj = &map[i];
         addr = startAddress + obj->pos;
         if (obj->initFn != NULL) {
@@ -1438,20 +1508,27 @@ static void runCode(ArmRuntime *runtime, uint32_t startAddr, uint32_t stopAddr, 
 }
 
 int bridge_init(ArmRuntime *runtime) {
+    fprintf(stderr, "bridge_init: enter\n");
     bridgeRuntime = runtime;
     if (pthread_spin_init(&spinlock, PTHREAD_PROCESS_PRIVATE) != 0) {
         perror("spinlock init fail");
         exit(EXIT_FAILURE);
     }
+    fprintf(stderr, "bridge_init: spinlock ok\n");
     uint32_t len = 4 * countof(mr_table_funcMap);  // 因为都是指针，所以直接可以算出来总内存大小
+    fprintf(stderr, "bridge_init: mr_table hooks_init start len=%u\n", len);
     mr_table = hooks_init(runtime, mr_table_funcMap, countof(mr_table_funcMap), len);
+    fprintf(stderr, "bridge_init: mr_table hooks_init done\n");
 
+    fprintf(stderr, "bridge_init: dsm hooks_init start\n");
     dsm_require_funcs = hooks_init(runtime, dsm_require_funcs_funcMap, countof(dsm_require_funcs_funcMap), sizeof(DSM_REQUIRE_FUNCS));
+    fprintf(stderr, "bridge_init: dsm hooks_init done\n");
     *(int32 *)((uint8 *)dsm_require_funcs + 0xCC) = FLAG_USE_UTF8_FS;
 
     mr_c_event = my_mallocExt(sizeof(event_t));
     dsm_event = my_mallocExt(sizeof(event_t));
     mr_start_dsm_param = my_mallocExt(sizeof(start_t));
+    fprintf(stderr, "bridge_init: done\n");
     return UC_ERR_OK;
 }
 
@@ -1463,7 +1540,9 @@ int bridge_ext_init(ArmRuntime *runtime) {
     arm_runtime_reg_write(runtime, ARM_RUNTIME_R0, v);
 
     // 执行ext内的mr_c_function_load()
+    fprintf(stderr, "bridge_ext_init: runCode start\n");
     runCode(runtime, CODE_ADDRESS + 8, CODE_ADDRESS, false);
+    fprintf(stderr, "bridge_ext_init: runCode done\n");
 
     if (arm_runtime_backend(runtime) == ARM_BACKEND_DYNARMIC) {
         uint32_t cpsr = 0;
