@@ -20,9 +20,12 @@ CFLAGS += -std=gnu99 -fPIC -DNETWORK_SUPPORT -DVMRP -DVMRP_LIBRETRO $(QNX_FLAGS)
 CPPFLAGS += -I./header -I./frontends/libretro -I$(UNICORN_SRC)/include
 VMRP_ENABLE_MIDI ?= 1
 VMRP_AUDIO_DEBUG ?= 0
-MIDI_DIR ?= ../midi-synth
+MIDI_DIR ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../modules/midi-synth)
 CPPFLAGS += -DVMRP_ENABLE_MIDI=$(VMRP_ENABLE_MIDI)
 CPPFLAGS += -DVMRP_AUDIO_DEBUG=$(VMRP_AUDIO_DEBUG)
+ifeq ($(VMRP_ENABLE_MIDI),1)
+CPPFLAGS += -I$(MIDI_DIR)/include
+endif
 LDFLAGS += -shared -L$(UNICORN_LIB_DIR) -Wl,-rpath,'$$ORIGIN' -Wl,--exclude-libs,ALL
 LDLIBS += -Wl,--start-group -lunicorn \
 	$(UNICORN_LIB_DIR)/libarm-softmmu.a \

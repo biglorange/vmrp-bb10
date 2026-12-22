@@ -12,10 +12,13 @@ CPPFLAGS += -I./header -I./frontends/libretro
 VMRP_ENABLE_MIDI ?= 1
 VMRP_AUDIO_DEBUG ?= 0
 VMRP_DIAG ?= 0
-MIDI_DIR ?= ../midi-synth
+MIDI_DIR ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../modules/midi-synth)
 CPPFLAGS += -DVMRP_ENABLE_MIDI=$(VMRP_ENABLE_MIDI)
 CPPFLAGS += -DVMRP_AUDIO_DEBUG=$(VMRP_AUDIO_DEBUG)
 CPPFLAGS += -DVMRP_DIAG=$(VMRP_DIAG)
+ifeq ($(VMRP_ENABLE_MIDI),1)
+CPPFLAGS += -I$(MIDI_DIR)/include
+endif
 LDFLAGS += -shared
 LDLIBS += -lsocket -lm
 

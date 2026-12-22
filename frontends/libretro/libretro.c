@@ -50,7 +50,7 @@ static void vmrp_diag(const char *fmt, ...) {
 #endif
 
 #if VMRP_ENABLE_MIDI
-#include "../../../midi-synth/include/midi_player.h"
+#include "midi_player.h"
 #endif
 
 #define VMRP_FPS 60

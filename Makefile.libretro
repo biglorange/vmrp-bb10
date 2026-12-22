@@ -14,9 +14,12 @@ CFLAGS += -fPIC -DNETWORK_SUPPORT -DVMRP -DVMRP_LIBRETRO
 CPPFLAGS += -I./header -I./frontends/libretro -I../third_party/unicorn/include
 VMRP_ENABLE_MIDI ?= 1
 VMRP_AUDIO_DEBUG ?= 0
-MIDI_DIR ?= ../midi-synth
+MIDI_DIR ?= $(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../modules/midi-synth)
 CPPFLAGS += -DVMRP_ENABLE_MIDI=$(VMRP_ENABLE_MIDI)
 CPPFLAGS += -DVMRP_AUDIO_DEBUG=$(VMRP_AUDIO_DEBUG)
+ifeq ($(VMRP_ENABLE_MIDI),1)
+CPPFLAGS += -I$(MIDI_DIR)/include
+endif
 LDFLAGS += -shared -L../third_party/unicorn/lib \
 	-Wl,-rpath,'$$ORIGIN/../../third_party/unicorn/lib'
 LDLIBS += -lunicorn -lpthread -lm
