@@ -9,8 +9,51 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__QNX__)
+#include <ucontext.h>
+#else
 #include <sys/ucontext.h>
+#endif
 #include <sys/mman.h>
+
+/* QNX stores the ARM register set under uc_mcontext.cpu.gpr[]. */
+#if defined(__QNX__)
+#define MC_R0   uc_mcontext.cpu.gpr[0]
+#define MC_R1   uc_mcontext.cpu.gpr[1]
+#define MC_R2   uc_mcontext.cpu.gpr[2]
+#define MC_R3   uc_mcontext.cpu.gpr[3]
+#define MC_R4   uc_mcontext.cpu.gpr[4]
+#define MC_R5   uc_mcontext.cpu.gpr[5]
+#define MC_R6   uc_mcontext.cpu.gpr[6]
+#define MC_R7   uc_mcontext.cpu.gpr[7]
+#define MC_R8   uc_mcontext.cpu.gpr[8]
+#define MC_R9   uc_mcontext.cpu.gpr[9]
+#define MC_R10  uc_mcontext.cpu.gpr[10]
+#define MC_FP   uc_mcontext.cpu.gpr[11]
+#define MC_IP   uc_mcontext.cpu.gpr[12]
+#define MC_SP   uc_mcontext.cpu.gpr[13]
+#define MC_LR   uc_mcontext.cpu.gpr[14]
+#define MC_PC   uc_mcontext.cpu.gpr[15]
+#define MC_CPSR uc_mcontext.cpu.spsr
+#else
+#define MC_R0   uc_mcontext.arm_r0
+#define MC_R1   uc_mcontext.arm_r1
+#define MC_R2   uc_mcontext.arm_r2
+#define MC_R3   uc_mcontext.arm_r3
+#define MC_R4   uc_mcontext.arm_r4
+#define MC_R5   uc_mcontext.arm_r5
+#define MC_R6   uc_mcontext.arm_r6
+#define MC_R7   uc_mcontext.arm_r7
+#define MC_R8   uc_mcontext.arm_r8
+#define MC_R9   uc_mcontext.arm_r9
+#define MC_R10  uc_mcontext.arm_r10
+#define MC_FP   uc_mcontext.arm_fp
+#define MC_IP   uc_mcontext.arm_ip
+#define MC_SP   uc_mcontext.arm_sp
+#define MC_LR   uc_mcontext.arm_lr
+#define MC_PC   uc_mcontext.arm_pc
+#define MC_CPSR uc_mcontext.arm_cpsr
+#endif
 
 typedef struct NativeHook {
     GuestAddr begin, end;
@@ -50,27 +93,27 @@ static NativeHook *find_hook(NativeBackend *backend, uint32_t pc) {
 }
 
 static void context_from_signal(NativeContext *ctx, const ucontext_t *uc) {
-    ctx->regs[0] = uc->uc_mcontext.arm_r0; ctx->regs[1] = uc->uc_mcontext.arm_r1;
-    ctx->regs[2] = uc->uc_mcontext.arm_r2; ctx->regs[3] = uc->uc_mcontext.arm_r3;
-    ctx->regs[4] = uc->uc_mcontext.arm_r4; ctx->regs[5] = uc->uc_mcontext.arm_r5;
-    ctx->regs[6] = uc->uc_mcontext.arm_r6; ctx->regs[7] = uc->uc_mcontext.arm_r7;
-    ctx->regs[8] = uc->uc_mcontext.arm_r8; ctx->regs[9] = uc->uc_mcontext.arm_r9;
-    ctx->regs[10] = uc->uc_mcontext.arm_r10; ctx->regs[11] = uc->uc_mcontext.arm_fp;
-    ctx->regs[12] = uc->uc_mcontext.arm_ip; ctx->regs[13] = uc->uc_mcontext.arm_sp;
-    ctx->regs[14] = uc->uc_mcontext.arm_lr; ctx->regs[15] = uc->uc_mcontext.arm_pc;
-    ctx->cpsr = uc->uc_mcontext.arm_cpsr;
+    ctx->regs[0] = uc->MC_R0; ctx->regs[1] = uc->MC_R1;
+    ctx->regs[2] = uc->MC_R2; ctx->regs[3] = uc->MC_R3;
+    ctx->regs[4] = uc->MC_R4; ctx->regs[5] = uc->MC_R5;
+    ctx->regs[6] = uc->MC_R6; ctx->regs[7] = uc->MC_R7;
+    ctx->regs[8] = uc->MC_R8; ctx->regs[9] = uc->MC_R9;
+    ctx->regs[10] = uc->MC_R10; ctx->regs[11] = uc->MC_FP;
+    ctx->regs[12] = uc->MC_IP; ctx->regs[13] = uc->MC_SP;
+    ctx->regs[14] = uc->MC_LR; ctx->regs[15] = uc->MC_PC;
+    ctx->cpsr = uc->MC_CPSR;
 }
 
 static void context_to_signal(const NativeContext *ctx, ucontext_t *uc) {
-    uc->uc_mcontext.arm_r0 = ctx->regs[0]; uc->uc_mcontext.arm_r1 = ctx->regs[1];
-    uc->uc_mcontext.arm_r2 = ctx->regs[2]; uc->uc_mcontext.arm_r3 = ctx->regs[3];
-    uc->uc_mcontext.arm_r4 = ctx->regs[4]; uc->uc_mcontext.arm_r5 = ctx->regs[5];
-    uc->uc_mcontext.arm_r6 = ctx->regs[6]; uc->uc_mcontext.arm_r7 = ctx->regs[7];
-    uc->uc_mcontext.arm_r8 = ctx->regs[8]; uc->uc_mcontext.arm_r9 = ctx->regs[9];
-    uc->uc_mcontext.arm_r10 = ctx->regs[10]; uc->uc_mcontext.arm_fp = ctx->regs[11];
-    uc->uc_mcontext.arm_ip = ctx->regs[12]; uc->uc_mcontext.arm_sp = ctx->regs[13];
-    uc->uc_mcontext.arm_lr = ctx->regs[14]; uc->uc_mcontext.arm_pc = ctx->regs[15];
-    uc->uc_mcontext.arm_cpsr = ctx->cpsr;
+    uc->MC_R0 = ctx->regs[0]; uc->MC_R1 = ctx->regs[1];
+    uc->MC_R2 = ctx->regs[2]; uc->MC_R3 = ctx->regs[3];
+    uc->MC_R4 = ctx->regs[4]; uc->MC_R5 = ctx->regs[5];
+    uc->MC_R6 = ctx->regs[6]; uc->MC_R7 = ctx->regs[7];
+    uc->MC_R8 = ctx->regs[8]; uc->MC_R9 = ctx->regs[9];
+    uc->MC_R10 = ctx->regs[10]; uc->MC_FP = ctx->regs[11];
+    uc->MC_IP = ctx->regs[12]; uc->MC_SP = ctx->regs[13];
+    uc->MC_LR = ctx->regs[14]; uc->MC_PC = ctx->regs[15];
+    uc->MC_CPSR = ctx->cpsr;
 }
 
 /* Some ARM kernels keep page zero inaccessible even when a fixed low mapping
@@ -79,13 +122,13 @@ static void context_to_signal(const NativeContext *ctx, ucontext_t *uc) {
  * observable behavior remains the same without weakening kernel protection. */
 static bool emulate_thumb_low_read(NativeBackend *backend, ucontext_t *uc,
                                    uint32_t pc, uintptr_t fault_address) {
-    if (!(uc->uc_mcontext.arm_cpsr & (1u << 5)) || fault_address >= 0x80000u) return false;
+    if (!(uc->MC_CPSR & (1u << 5)) || fault_address >= 0x80000u) return false;
     uint16_t insn = *(const volatile uint16_t *)(uintptr_t)pc;
     unsigned long *regs[] = {
-        &uc->uc_mcontext.arm_r0, &uc->uc_mcontext.arm_r1,
-        &uc->uc_mcontext.arm_r2, &uc->uc_mcontext.arm_r3,
-        &uc->uc_mcontext.arm_r4, &uc->uc_mcontext.arm_r5,
-        &uc->uc_mcontext.arm_r6, &uc->uc_mcontext.arm_r7,
+        &uc->MC_R0, &uc->MC_R1,
+        &uc->MC_R2, &uc->MC_R3,
+        &uc->MC_R4, &uc->MC_R5,
+        &uc->MC_R6, &uc->MC_R7,
     };
     const unsigned op = insn & 0xF800u;
     const unsigned rn = (insn >> 3) & 7u;
@@ -105,14 +148,14 @@ static bool emulate_thumb_low_read(NativeBackend *backend, ucontext_t *uc,
     /* Low guest RAM is zero-filled. Address zero cannot be dereferenced by
      * this kernel, but reads from it have the same zero result. */
     *regs[rt] = 0;
-    uc->uc_mcontext.arm_pc = pc + 2;
+    uc->MC_PC = pc + 2;
     context_from_signal(&backend->context, uc);
     return true;
 }
 
 static bool emulate_arm_low_read(NativeBackend *backend, ucontext_t *uc,
                                  uint32_t pc, uintptr_t fault_address) {
-    if ((uc->uc_mcontext.arm_cpsr & (1u << 5)) || fault_address >= 0x80000u) return false;
+    if ((uc->MC_CPSR & (1u << 5)) || fault_address >= 0x80000u) return false;
     const uint32_t insn = *(const volatile uint32_t *)(uintptr_t)pc;
     /* ARM A1 immediate single-data-transfer: LDR/LDRB, pre-indexed without
      * writeback. This covers the old-runtime null-string probes seen in MRP. */
@@ -122,14 +165,14 @@ static bool emulate_arm_low_read(NativeBackend *backend, ucontext_t *uc,
         return false;
     }
     unsigned long *regs[] = {
-        &uc->uc_mcontext.arm_r0, &uc->uc_mcontext.arm_r1,
-        &uc->uc_mcontext.arm_r2, &uc->uc_mcontext.arm_r3,
-        &uc->uc_mcontext.arm_r4, &uc->uc_mcontext.arm_r5,
-        &uc->uc_mcontext.arm_r6, &uc->uc_mcontext.arm_r7,
-        &uc->uc_mcontext.arm_r8, &uc->uc_mcontext.arm_r9,
-        &uc->uc_mcontext.arm_r10, &uc->uc_mcontext.arm_fp,
-        &uc->uc_mcontext.arm_ip, &uc->uc_mcontext.arm_sp,
-        &uc->uc_mcontext.arm_lr, &uc->uc_mcontext.arm_pc,
+        &uc->MC_R0, &uc->MC_R1,
+        &uc->MC_R2, &uc->MC_R3,
+        &uc->MC_R4, &uc->MC_R5,
+        &uc->MC_R6, &uc->MC_R7,
+        &uc->MC_R8, &uc->MC_R9,
+        &uc->MC_R10, &uc->MC_FP,
+        &uc->MC_IP, &uc->MC_SP,
+        &uc->MC_LR, &uc->MC_PC,
     };
     const unsigned rn = (insn >> 16) & 15u;
     const unsigned rt = (insn >> 12) & 15u;
@@ -139,7 +182,7 @@ static bool emulate_arm_low_read(NativeBackend *backend, ucontext_t *uc,
     const size_t size = (insn & (1u << 22)) ? 1 : 4;
     if (rt == 15 || address != fault_address || address + size > 0x80000u) return false;
     *regs[rt] = 0;
-    uc->uc_mcontext.arm_pc = pc + 4;
+    uc->MC_PC = pc + 4;
     context_from_signal(&backend->context, uc);
     return true;
 }
@@ -148,7 +191,7 @@ static void native_signal(int sig, siginfo_t *info, void *opaque) {
     NativeBackend *backend = active_backend;
     ucontext_t *uc = opaque;
     if (!backend || !backend->running) return;
-    const uint32_t pc = uc->uc_mcontext.arm_pc;
+    const uint32_t pc = uc->MC_PC;
     if (sig == SIGSEGV) {
         const uintptr_t fault_address = (uintptr_t)info->si_addr;
         if (emulate_thumb_low_read(backend, uc, pc, fault_address) ||
@@ -218,7 +261,9 @@ static bool MemWrite(ArmRuntime *r, GuestAddr a, const void *d, size_t n) {
         if (!b->stub_area || b->stub_count >= b->stub_capacity) return false;
         uint32_t *stub = &b->stub_area[b->stub_count++];
         *stub = 0xE7F000F0u;
+#if !defined(__QNX__)
         __builtin___clear_cache((char *)stub, (char *)(stub + 1));
+#endif
         NativeHook *alias = calloc(1, sizeof(*alias));
         if (!alias) return false;
         alias->begin = alias->end = (GuestAddr)(uintptr_t)stub;
@@ -230,7 +275,11 @@ static bool MemWrite(ArmRuntime *r, GuestAddr a, const void *d, size_t n) {
         word = (uint32_t)(uintptr_t)stub;
     }
     bool ok = guest_memory_write(arm_runtime_memory(r), a, range ? &word : d, n);
+#if !defined(__QNX__)
     if (ok) __builtin___clear_cache((char *)(uintptr_t)a, (char *)(uintptr_t)(a + n));
+#else
+    if (ok) msync((void *)(uintptr_t)(a & ~4095u), 4096, MS_SYNC);
+#endif
     return ok;
 }
 static ArmRunResult Run(ArmRuntime *r, const ArmRunOptions *o) {

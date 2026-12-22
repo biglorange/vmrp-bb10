@@ -1,0 +1,65 @@
+# Build the VMRP libretro core for BlackBerry 10 / QNX ARMv7.
+#
+# Prerequisites:
+#   . /home/orange/Work/00_Code/01_BB10/bb10-nanocoat/toolchain/bb10-env.sh
+#   QNX Unicorn built in ../build/qnx-unicorn-static (static archives)
+#
+# Usage:
+#   make -f Makefile.qnx -j$(nproc)
+
+CC ?= qcc
+QNX_FLAGS := -Vgcc_ntoarmv7le -D_QNX_SOURCE
+UNICORN_SRC ?= ../third_party/unicorn-src
+UNICORN_LIB_DIR ?= ../build/qnx-unicorn-static
+BUILD_DIR ?= ../build/qnx-core
+OBJ_DIR := $(BUILD_DIR)/obj
+TARGET := $(BUILD_DIR)/vmrp_libretro_qnx.so
+
+CFLAGS ?= -O2 -g -Wall -Wextra
+CFLAGS += -std=gnu99 -fPIC -DNETWORK_SUPPORT -DVMRP -DVMRP_LIBRETRO $(QNX_FLAGS)
+CPPFLAGS += -I./header -I./frontends/libretro -I$(UNICORN_SRC)/include
+VMRP_ENABLE_MIDI ?= 1
+VMRP_AUDIO_DEBUG ?= 0
+MIDI_DIR ?= ../midi-synth
+CPPFLAGS += -DVMRP_ENABLE_MIDI=$(VMRP_ENABLE_MIDI)
+CPPFLAGS += -DVMRP_AUDIO_DEBUG=$(VMRP_AUDIO_DEBUG)
+LDFLAGS += -shared -L$(UNICORN_LIB_DIR) -Wl,-rpath,'$$ORIGIN' -Wl,--exclude-libs,ALL
+LDLIBS += -Wl,--start-group -lunicorn \
+	$(UNICORN_LIB_DIR)/libarm-softmmu.a \
+	$(UNICORN_LIB_DIR)/libarmeb-softmmu.a \
+	-Wl,--end-group -lsocket -lm
+
+SOURCES := network.c fileLib.c vmrp.c utils.c rbtree.c bridge.c memory.c cJSON.c \
+	guest_memory.c arm_runtime.c backend_unicorn.c compat_qnx.c \
+	frontends/libretro/libretro.c
+OBJECTS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SOURCES))
+ifeq ($(VMRP_ENABLE_MIDI),1)
+MIDI_SRC := $(MIDI_DIR)/src/midi_player.c
+MIDI_OBJ := $(OBJ_DIR)/midi_player.o
+OBJECTS += $(MIDI_OBJ)
+endif
+
+.PHONY: all clean
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS) | $(BUILD_DIR)
+	$(CC) $(QNX_FLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJECTS) $(LDLIBS)
+
+$(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(QNX_FLAGS) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+ifeq ($(VMRP_ENABLE_MIDI),1)
+$(MIDI_OBJ): $(MIDI_SRC) | $(OBJ_DIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(QNX_FLAGS) -I$(MIDI_DIR)/include $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+endif
+
+$(BUILD_DIR):
+	mkdir -p $@
+
+$(OBJ_DIR):
+	mkdir -p $@
+
+clean:
+	rm -rf $(BUILD_DIR)

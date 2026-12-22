@@ -41,5 +41,6 @@ int32_t timer();
 int startVmrp(const char *mrpFile, const char *extName, const char *entry);
 ArmRuntime *initVmrp(void);
 int freeVmrp(void);
+int32_t pollVmrpEvent(void);
 
 #endif

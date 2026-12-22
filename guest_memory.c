@@ -88,7 +88,14 @@ bool guest_memory_init(GuestMemory *memory, GuestAddr main_base, uint32_t main_s
     memory->main.host = malloc(memory->main.size);
 #endif
 
+#ifdef VMRP_ENABLE_NATIVE_ARM
+    /* A non-root QNX/BB10 process cannot map address zero. The native ARM
+     * backend traps the small set of low-address reads directly, so the low
+     * region may legitimately remain unmapped. */
+    if (!memory->main.host) {
+#else
     if ((!memory->low.host && !memory->low.fixed_mapping) || !memory->main.host) {
+#endif
         guest_memory_destroy(memory);
         return false;
     }

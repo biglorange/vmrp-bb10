@@ -29,10 +29,12 @@ int freeVmrp(void) {
 }
 
 ArmRuntime *initVmrp(void) {
+    fprintf(stderr, "initVmrp: guest_memory_init start\n");
     if (!guest_memory_init(&guestMemory, START_ADDRESS, TOTAL_MEMORY)) {
         fprintf(stderr, "Failed to allocate guest memory\n");
         return NULL;
     }
+    fprintf(stderr, "initVmrp: guest_memory_init done main=%p\n", guestMemory.main.host);
     mrpMemPtr = guestMemory.main.host;
     const char *requested_backend = getenv("VMRP_CPU_BACKEND");
     ArmRuntime *new_runtime = NULL;
@@ -65,12 +67,17 @@ ArmRuntime *initVmrp(void) {
         mrpMemPtr = NULL;
         return NULL;
     }
+    fprintf(stderr, "initVmrp: arm_runtime_create done\n");
     const ArmBackendKind backend_kind = arm_runtime_backend(new_runtime);
     printf("CPU backend: %s\n", backend_kind == ARM_BACKEND_NATIVE ? "native" :
            backend_kind == ARM_BACKEND_DYNARMIC ? "dynarmic" : "unicorn");
+    fprintf(stderr, "initVmrp: initMemoryManager start\n");
     initMemoryManager(MEMORY_MANAGER_ADDRESS, MEMORY_MANAGER_SIZE);
+    fprintf(stderr, "initVmrp: initMemoryManager done\n");
 
+    fprintf(stderr, "initVmrp: bridge_init start\n");
     int err = bridge_init(new_runtime);
+    fprintf(stderr, "initVmrp: bridge_init done err=%d\n", err);
     if (err) {
         fprintf(stderr, "Failed bridge_init(): %d\n", err);
         goto end;
@@ -111,6 +118,13 @@ int32_t timer() {
     return MR_FAILED;
 }
 
+int32_t pollVmrpEvent(void) {
+    if (runtime) {
+        return bridge_dsm_poll(runtime);
+    }
+    return MR_SUCCESS;
+}
+
 int32_t loadCode() {
     char *filename = "cfunction.ext";
     int32_t len = my_getLen(filename);
@@ -127,27 +141,36 @@ int32_t loadCode() {
 }
 
 int startVmrp(const char *mrpFile, const char *extName, const char *entry) {
+    fprintf(stderr, "VMRP: startVmrp enter\n");
     runtime = initVmrp();
     if (runtime == NULL) {
         printf("initVmrp() fail.\n");
         return MR_FAILED;
     }
 
+    fprintf(stderr, "VMRP: initVmrp ok\n");
     if (loadCode() == MR_FAILED) {
         printf("loadCode fail.\n");
         return MR_FAILED;
     }
+    fprintf(stderr, "VMRP: loadCode ok\n");
     bridge_ext_init(runtime);
+    fprintf(stderr, "VMRP: bridge_ext_init ok\n");
 
-    if (bridge_dsm_init(runtime) == MR_SUCCESS) {
-        uint32_t pc = 0;
-        arm_runtime_reg_read(runtime, ARM_RUNTIME_PC, &pc);
-        printf("ARM runtime initialized at PC=0x%X\n", pc);
-
-        uint32_t ret = bridge_dsm_mr_start_dsm(runtime, (char *)mrpFile, (char *)extName, (char *)entry);
-        printf("bridge_dsm_mr_start_dsm('%s','%s','%s'): 0x%X\n",
-               mrpFile, extName, entry ? entry : "NULL", ret);
+    if (bridge_dsm_init(runtime) != MR_SUCCESS) {
+        printf("bridge_dsm_init() fail.\n");
+        return MR_FAILED;
     }
 
-    return MR_SUCCESS;
+    fprintf(stderr, "VMRP: bridge_dsm_init ok\n");
+    uint32_t pc = 0;
+    arm_runtime_reg_read(runtime, ARM_RUNTIME_PC, &pc);
+    printf("ARM runtime initialized at PC=0x%X\n", pc);
+
+    fprintf(stderr, "VMRP: calling start_dsm\n");
+    int32_t ret = bridge_dsm_mr_start_dsm(runtime, (char *)mrpFile, (char *)extName, (char *)entry);
+    fprintf(stderr, "VMRP: start_dsm returned 0x%X\n", (unsigned)ret);
+    printf("bridge_dsm_mr_start_dsm('%s','%s','%s'): 0x%X\n",
+           mrpFile, extName, entry ? entry : "NULL", (uint32_t)ret);
+    return ret;
 }

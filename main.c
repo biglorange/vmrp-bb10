@@ -32,7 +32,7 @@ static bool isMouseDown = false;
 static bool isEditMode = false;
 static int32_t editMaxSize = 0;
 static char *holdEditText = NULL;
-static SDL_Joystick *g_joystick=NULL;
+static SDL_GameController *g_joystick=NULL;
 
 #define DEFAULT_BGM_FREQ    44100
 #define DEFAULT_BGM_FORMAT  AUDIO_S16LSB
@@ -679,7 +679,7 @@ void clean()
 {
     if(g_joystick)
 	{
-		SDL_JoystickClose(g_joystick);
+		SDL_GameControllerClose(g_joystick);
 	}
 	SDL_DestroyTexture(screenTexture);
 	SDL_DestroyRenderer(renderer);
@@ -851,7 +851,7 @@ int main(int argc, char *argv[]) {
         printf("Mix_OpenAudio err: %s\n", Mix_GetError());
     }
 
-    window = SDL_CreateWindow("vmrp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, machine_width, machine_height,  SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("vmrp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, machine_width, machine_height,  SDL_WINDOW_SHOWN);
     if (window == NULL) {
         printf("Window could not be created! SDL_Error: %s\n", SDL_GetError());
         return -1;

@@ -1,0 +1,56 @@
+# Build the VMRP libretro core for Linux (Unicorn backend).
+#
+# Usage:
+#   make -f Makefile.libretro -j$(nproc)
+#   LD_LIBRARY_PATH=../third_party/unicorn/lib retroarch -L .../vmrp_libretro.so game.mrp
+
+CC ?= cc
+BUILD_DIR ?= ../build/libretro-linux
+OBJ_DIR := $(BUILD_DIR)/obj
+TARGET := $(BUILD_DIR)/vmrp_libretro.so
+
+CFLAGS ?= -O2 -g -Wall -Wextra
+CFLAGS += -fPIC -DNETWORK_SUPPORT -DVMRP -DVMRP_LIBRETRO
+CPPFLAGS += -I./header -I./frontends/libretro -I../third_party/unicorn/include
+VMRP_ENABLE_MIDI ?= 1
+VMRP_AUDIO_DEBUG ?= 0
+MIDI_DIR ?= ../midi-synth
+CPPFLAGS += -DVMRP_ENABLE_MIDI=$(VMRP_ENABLE_MIDI)
+CPPFLAGS += -DVMRP_AUDIO_DEBUG=$(VMRP_AUDIO_DEBUG)
+LDFLAGS += -shared -L../third_party/unicorn/lib \
+	-Wl,-rpath,'$$ORIGIN/../../third_party/unicorn/lib'
+LDLIBS += -lunicorn -lpthread -lm
+
+SOURCES := network.c fileLib.c vmrp.c utils.c rbtree.c bridge.c memory.c cJSON.c \
+	guest_memory.c arm_runtime.c backend_unicorn.c frontends/libretro/libretro.c
+OBJECTS := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SOURCES))
+ifeq ($(VMRP_ENABLE_MIDI),1)
+MIDI_SRC := $(MIDI_DIR)/src/midi_player.c
+MIDI_OBJ := $(OBJ_DIR)/midi_player.o
+OBJECTS += $(MIDI_OBJ)
+endif
+
+.PHONY: all clean
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+ifeq ($(VMRP_ENABLE_MIDI),1)
+$(MIDI_OBJ): $(MIDI_SRC) | $(OBJ_DIR)
+	@mkdir -p $(dir $@)
+	$(CC) -I$(MIDI_DIR)/include $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+endif
+
+$(BUILD_DIR):
+	mkdir -p $@
+
+$(OBJ_DIR):
+	mkdir -p $@
+
+clean:
+	rm -rf $(BUILD_DIR)
