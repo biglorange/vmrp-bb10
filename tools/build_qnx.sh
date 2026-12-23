@@ -1,21 +1,17 @@
 #!/bin/sh
-# Build the VMRP libretro core for BB10/QNX using the native ARM backend.
-# VMRP_ENABLE_MIDI=1 (default) builds the production MIDI core; 0 builds no-MIDI.
+# Build the VMRP libretro core for BB10/QNX using the native ARM backend
+# from the CURRENT source checkout.
+# VMRP_ENABLE_MIDI=1 (default) builds the MIDI core; 0 builds no-MIDI.
+# Git branch/commit/tag/dirty state is recorded for audit only and never gates the build.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MRP_DIR=$(CDPATH= cd -- "$HERE/.." && pwd)
 PROJECT_ROOT=$(CDPATH= cd -- "$MRP_DIR/../.." && pwd)
-VERIFIED_COMMIT=72124d92d3be2abb53f1d9ff253959f347c0da34
+[ -f "$MRP_DIR/Makefile.qnx.native" ] || { echo "missing MRP source/Makefile.qnx.native at $MRP_DIR" >&2; exit 1; }
+[ -d "$PROJECT_ROOT/modules/midi-synth/include" ] || { echo "missing modules/midi-synth" >&2; exit 1; }
 . "$PROJECT_ROOT/tools/build/env/qnx.sh"
-if ! git -C "$MRP_DIR" merge-base --is-ancestor "$VERIFIED_COMMIT" HEAD; then
-    echo "error: $MRP_DIR HEAD does not descend from M11 verified commit $VERIFIED_COMMIT" >&2; exit 1
-fi
-if [ -n "$(git -C "$MRP_DIR" diff --name-only "$VERIFIED_COMMIT" HEAD -- . ':(exclude)tools' ':(exclude)docs' ':(exclude)tests' ':(exclude)BB10-ADAPTATION.md' ':(exclude).gitignore')" ]; then
-    echo "error: $MRP_DIR production sources differ from verified M11 commit" >&2; exit 1
-fi
-if [ -n "$(git -C "$MRP_DIR" status --porcelain)" ]; then
-    echo "error: $MRP_DIR working tree is dirty" >&2; exit 1
-fi
+command -v make >/dev/null 2>&1 || { echo "make not found" >&2; exit 1; }
+command -v qcc >/dev/null 2>&1 || { echo "qcc not found in QNX environment" >&2; exit 1; }
 MIDI=${VMRP_ENABLE_MIDI:-1}
 if [ "$MIDI" = "1" ]; then
     TAG=midi; OUT_NAME=vmrp_libretro_qnx.so
@@ -31,5 +27,13 @@ make -C "$MRP_DIR" -f Makefile.qnx.native \
     VMRP_ENABLE_MIDI="$MIDI" \
     MIDI_DIR="$PROJECT_ROOT/modules/midi-synth" \
     -j"$JOBS"
-cp -f "$BUILD_DIR/vmrp_libretro_qnx.so" "$PROJECT_ROOT/out/cores/$OUT_NAME"
-echo "output: $PROJECT_ROOT/out/cores/$OUT_NAME (MIDI=$MIDI)"
+[ -s "$BUILD_DIR/vmrp_libretro_qnx.so" ] || { echo "build produced no core library in $BUILD_DIR" >&2; exit 1; }
+OUT_SO="$PROJECT_ROOT/out/cores/$OUT_NAME"
+cp -f "$BUILD_DIR/vmrp_libretro_qnx.so" "$OUT_SO"
+if [ -f "$PROJECT_ROOT/tools/build/source-state.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$PROJECT_ROOT/tools/build/source-state.py" repo \
+        --name mrp --path "$MRP_DIR" --rel-path projects/mrp --pretty \
+        > "$OUT_SO.build-info.json" || true
+fi
+echo "bb10_version: ${BB10_VERSION:-unknown}"
+echo "output: $OUT_SO (MIDI=$MIDI)"
