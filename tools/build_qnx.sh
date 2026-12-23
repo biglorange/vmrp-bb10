@@ -10,7 +10,7 @@ VERIFIED_COMMIT=72124d92d3be2abb53f1d9ff253959f347c0da34
 if ! git -C "$MRP_DIR" merge-base --is-ancestor "$VERIFIED_COMMIT" HEAD; then
     echo "error: $MRP_DIR HEAD does not descend from M11 verified commit $VERIFIED_COMMIT" >&2; exit 1
 fi
-if [ -n "$(git -C "$MRP_DIR" diff --name-only "$VERIFIED_COMMIT" HEAD -- . ':(exclude)tools' ':(exclude)docs' ':(exclude)BB10-ADAPTATION.md' ':(exclude).gitignore')" ]; then
+if [ -n "$(git -C "$MRP_DIR" diff --name-only "$VERIFIED_COMMIT" HEAD -- . ':(exclude)tools' ':(exclude)docs' ':(exclude)tests' ':(exclude)BB10-ADAPTATION.md' ':(exclude).gitignore')" ]; then
     echo "error: $MRP_DIR production sources differ from verified M11 commit" >&2; exit 1
 fi
 if [ -n "$(git -C "$MRP_DIR" status --porcelain)" ]; then
