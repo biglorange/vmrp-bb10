@@ -7,15 +7,28 @@ set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO=$(CDPATH= cd -- "$HERE/.." && pwd)
-BUILD=${1:-/tmp/opencode/mrp-arm-trampoline-test}
-ASM=${2:-$REPO/backend_native_arm.S}
 
-case "$BUILD" in
-    ""|"/"|"."|"$REPO"|"$HERE")
-        echo "refusing unsafe build directory: $BUILD" >&2
+if [ "$#" -ge 1 ]; then
+    BUILD=$1
+    case "$BUILD" in
+        ""|"/"|"."|".."|"$REPO"|"$HERE")
+            echo "refusing unsafe build directory: $BUILD" >&2
+            exit 2
+            ;;
+    esac
+    if [ -L "$BUILD" ] || { [ -e "$BUILD" ] && [ ! -d "$BUILD" ]; }; then
+        echo "refusing symlink or non-directory build path: $BUILD" >&2
         exit 2
-        ;;
-esac
+    fi
+    if [ -d "$BUILD" ] && [ -n "$(ls -A "$BUILD" 2>/dev/null)" ]; then
+        echo "refusing non-empty build directory: $BUILD" >&2
+        exit 2
+    fi
+    mkdir -p "$BUILD"
+else
+    BUILD=$(mktemp -d "${TMPDIR:-/tmp}/mrp-arm-trampoline-test.XXXXXX")
+fi
+ASM=${2:-$REPO/backend_native_arm.S}
 
 if ! command -v qcc >/dev/null 2>&1; then
     for env in \
@@ -35,9 +48,6 @@ command -v qcc >/dev/null 2>&1 || { echo "qcc not found" >&2; exit 2; }
 command -v ld.lld >/dev/null 2>&1 || { echo "ld.lld not found" >&2; exit 2; }
 command -v qemu-arm-static >/dev/null 2>&1 || { echo "qemu-arm-static not found" >&2; exit 2; }
 [ -f "$ASM" ] || { echo "assembly source not found: $ASM" >&2; exit 2; }
-
-rm -rf "$BUILD"
-mkdir -p "$BUILD"
 
 echo "== build ARM native trampoline test =="
 echo "asm=$ASM"
