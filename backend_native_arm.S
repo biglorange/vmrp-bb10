@@ -20,7 +20,8 @@ vmrp_native_arm_call:
     ldr     lr, 2f
 3:
     add     lr, pc, lr
-    ldr     lr, [lr]
+    ldr     lr, [lr]        @ slot holds &active_backend
+    ldr     lr, [lr]        @ lr = active_backend (NativeBackend *)
     stmia   lr, {r0-r12}
     mrs     r0, cpsr
     str     r0, [lr, #64]
