@@ -57,6 +57,7 @@ static uint32_t mr_extHelper_addr;
 static const char SPIN_LOCK_FAIL[] = "spin lock fail";
 static const char SPIN_UNLOCK_FAIL[] = "spin unlock fail";
 static pthread_spinlock_t spinlock;
+static bool spinlock_initialized;
 static ArmRuntime *bridgeRuntime;
 
 /* SMS is deliberately not sent by the emulator.  Queue a successful result
@@ -1507,13 +1508,42 @@ static void runCode(ArmRuntime *runtime, uint32_t startAddr, uint32_t stopAddr, 
     }
 }
 
+/* bridge_init() is called for a fresh guest arena.  Old arena pointers must
+ * be discarded, not freed: freeVmrp() already destroyed that arena and the
+ * new initMemoryManager() reset the allocator. */
+static void reset_bridge_cycle_state(void) {
+    if (spinlock_initialized) {
+        int err = pthread_spin_destroy(&spinlock);
+        if (err != 0) {
+            fprintf(stderr, "spinlock destroy fail: %d\n", err);
+            exit(EXIT_FAILURE);
+        }
+        spinlock_initialized = false;
+    }
+
+    memset(bridgeHashTable, 0, sizeof(bridgeHashTable));
+    mr_table = NULL;
+    mr_c_function_P = NULL;
+    dsm_require_funcs = NULL;
+    mr_c_event = NULL;
+    dsm_event = NULL;
+    mr_start_dsm_param = NULL;
+    mr_extHelper_addr = 0;
+    readdirSharedMem = NULL;
+    uptime_ms = 0;
+    pending_sms_result = -1;
+    bridgeRuntime = NULL;
+}
+
 int bridge_init(ArmRuntime *runtime) {
     fprintf(stderr, "bridge_init: enter\n");
+    reset_bridge_cycle_state();
     bridgeRuntime = runtime;
     if (pthread_spin_init(&spinlock, PTHREAD_PROCESS_PRIVATE) != 0) {
         perror("spinlock init fail");
         exit(EXIT_FAILURE);
     }
+    spinlock_initialized = true;
     fprintf(stderr, "bridge_init: spinlock ok\n");
     uint32_t len = 4 * countof(mr_table_funcMap);  // 因为都是指针，所以直接可以算出来总内存大小
     fprintf(stderr, "bridge_init: mr_table hooks_init start len=%u\n", len);

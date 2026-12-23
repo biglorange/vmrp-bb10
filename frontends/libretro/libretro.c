@@ -905,7 +905,6 @@ void retro_run(void) {
         return;
 
     ++audio_frame;
-    ++audio_frame;
     /* Always drain frontend input; only deliver it while the guest runs. */
     poll_input(!game_exit_requested);
 

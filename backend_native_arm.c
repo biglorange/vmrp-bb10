@@ -18,6 +18,7 @@
 
 /* QNX stores the ARM register set under uc_mcontext.cpu.gpr[]. */
 #if defined(__QNX__)
+typedef uint32_t native_reg_t;
 #define MC_R0   uc_mcontext.cpu.gpr[0]
 #define MC_R1   uc_mcontext.cpu.gpr[1]
 #define MC_R2   uc_mcontext.cpu.gpr[2]
@@ -36,6 +37,7 @@
 #define MC_PC   uc_mcontext.cpu.gpr[15]
 #define MC_CPSR uc_mcontext.cpu.spsr
 #else
+typedef unsigned long native_reg_t;
 #define MC_R0   uc_mcontext.arm_r0
 #define MC_R1   uc_mcontext.arm_r1
 #define MC_R2   uc_mcontext.arm_r2
@@ -124,7 +126,7 @@ static bool emulate_thumb_low_read(NativeBackend *backend, ucontext_t *uc,
                                    uint32_t pc, uintptr_t fault_address) {
     if (!(uc->MC_CPSR & (1u << 5)) || fault_address >= 0x80000u) return false;
     uint16_t insn = *(const volatile uint16_t *)(uintptr_t)pc;
-    unsigned long *regs[] = {
+    native_reg_t *regs[] = {
         &uc->MC_R0, &uc->MC_R1,
         &uc->MC_R2, &uc->MC_R3,
         &uc->MC_R4, &uc->MC_R5,
@@ -164,7 +166,7 @@ static bool emulate_arm_low_read(NativeBackend *backend, ucontext_t *uc,
         (insn & (1u << 21))) {                /* W=0 */
         return false;
     }
-    unsigned long *regs[] = {
+    native_reg_t *regs[] = {
         &uc->MC_R0, &uc->MC_R1,
         &uc->MC_R2, &uc->MC_R3,
         &uc->MC_R4, &uc->MC_R5,
