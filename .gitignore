@@ -2,3 +2,6 @@
 /bin
 /unicorn1/
 *.o
+build/
+dist/
+tools/__pycache__/
